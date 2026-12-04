@@ -161,7 +161,6 @@ describe('WalletAccountMultisigSafe', () => {
         }
       })
 
-      expect(externalAccount.index).toBe(ACCOUNT.index)
       expect(externalAccount.path).toBe(ACCOUNT.path)
       expect(await externalAccount.getSignerAddress()).toBe(ACCOUNT.address)
 
@@ -181,8 +180,7 @@ describe('WalletAccountMultisigSafe', () => {
         }
       })
 
-      expect(externalAccount.index).toBeUndefined()
-      expect(externalAccount.path).toBeUndefined()
+      expect(externalAccount.path).toBeNull()
       expect(await externalAccount.getSignerAddress()).toBe(ACCOUNT.address)
 
       externalAccount.dispose()
@@ -265,12 +263,6 @@ describe('WalletAccountMultisigSafe', () => {
 
       expect(predictedAccount._config.safeOptions.saltNonce).toBe('0x1234')
       predictedAccount.dispose()
-    })
-  })
-
-  describe('index', () => {
-    test('should return the correct index from path', () => {
-      expect(account.index).toBe(ACCOUNT.index)
     })
   })
 

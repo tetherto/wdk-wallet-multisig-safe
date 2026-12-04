@@ -52,25 +52,19 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
     /** @private */
     private _isExternalSignerAccount;
     /**
-     * The derivation path's index of this account, or `undefined` when the owner account does not expose one.
-     *
-     * @type {number}
-     */
-    get index(): number;
-    /**
      * The derivation path of this account (see [BIP-44](https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki)),
-     * or `undefined` when the owner account does not expose one.
+     * or null if the account's signer is not bound to a BIP-44 position (e.g. private-key signers).
      *
-     * @type {string}
+     * @type {string | null}
      */
-    get path(): string;
+    get path(): string | null;
     /**
-     * The key pair of this account.
+     * The key pair of this account, or null if the account's signer does not allow retrieving key material
+     * (e.g. hardware signers).
      *
-     * @type {KeyPair}
-     * @throws {Error} If the owner account does not expose its key material.
+     * @type {KeyPair | null}
      */
-    get keyPair(): KeyPair;
+    get keyPair(): KeyPair | null;
     /**
      * Returns the signer's address.
      *

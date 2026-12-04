@@ -13,7 +13,7 @@
 // limitations under the License.
 'use strict'
 
-import 'bare-node-runtime/global'
+import 'bare-wdk-runtime/global'
 
 export * from './bare-node.js' with { imports: './imports.json' }
 
