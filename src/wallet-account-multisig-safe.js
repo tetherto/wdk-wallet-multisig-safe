@@ -28,7 +28,7 @@ import { toJsonSafe } from './coordinators/i-multisig-coordinator.js'
 
 import { NoSuchElementError, SignerError, ValueError } from '@tetherto/wdk-wallet'
 
-import { HashMismatchError } from './errors.js'
+import { ConfigurationError, HashMismatchError } from './errors.js'
 import WalletAccountReadOnlyMultisigSafe from './wallet-account-read-only-multisig-safe.js'
 
 /** @typedef {import('@tetherto/wdk-wallet/multisig').IWalletAccountMultisig} IWalletAccountMultisig */
@@ -45,8 +45,6 @@ import WalletAccountReadOnlyMultisigSafe from './wallet-account-read-only-multis
 /** @typedef {import('@tetherto/wdk-wallet-evm').EvmTransaction} EvmTransaction */
 /** @typedef {import('@tetherto/wdk-wallet-evm').TransactionResult} TransactionResult */
 /** @typedef {import('@tetherto/wdk-wallet-evm').TransferOptions} TransferOptions */
-
-/** @typedef {import('./errors.js').ConfigurationError} ConfigurationError */
 
 /**
  * An account that can act as one of the Safe's owners, including one from another installed copy of
@@ -300,6 +298,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    * @param {MultisigTransactionOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [options] - Send and paymaster config options
    * @returns {Promise<MultisigProposal & MultisigInteractionResult>} The created proposal; its `status` is `'executed'` when `autoExecute` ran to completion, otherwise `'pending'`. When it auto-executed, `transaction` holds the on-chain result.
    * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
+   * @throws {ConfigurationError} If the account configuration sets `transactionMaxFee` and the options switch to another paid mode or paymaster token without setting their own `transactionMaxFee`.
    * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
    * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {AbstractionKitError} If, in token mode without a `transactionMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
@@ -307,8 +306,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    */
   async propose (tx, options = {}) {
     const { autoExecute = false, ...config } = options
-    const { isSponsored, transactionMaxFee } = { ...this._config, ...config }
-    const maxFee = isSponsored ? undefined : transactionMaxFee
+    const maxFee = this._getMaxFee(config, 'transactionMaxFee')
 
     return await this._submitTransaction(tx, config, autoExecute, maxFee, 'transactionMaxFee')
   }
@@ -321,6 +319,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    * @param {MultisigTransactionOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [options] - Send and paymaster config options
    * @returns {Promise<MultisigProposal & MultisigInteractionResult>} The created proposal; its `status` is `'executed'` when `autoExecute` ran to completion, otherwise `'pending'`. When it auto-executed, `transaction` holds the on-chain result.
    * @throws {ValueError} If the estimated fee exceeds the configured `transferMaxFee`.
+   * @throws {ConfigurationError} If the account configuration sets `transferMaxFee` and the options switch to another paid mode or paymaster token without setting their own `transferMaxFee`.
    * @throws {Error} If `transferMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
    * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {AbstractionKitError} If, in token mode without a `transferMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
@@ -328,11 +327,8 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    */
   async proposeTransfer (transferOptions, options = {}) {
     const { autoExecute = false, ...config } = options
-    const mergedConfig = { ...this._config, ...config }
+    const maxFee = this._getMaxFee(config, 'transferMaxFee')
     const tx = await WalletAccountEvm._getTransferTransaction(transferOptions)
-
-    const { isSponsored, transferMaxFee } = mergedConfig
-    const maxFee = isSponsored ? undefined : transferMaxFee
 
     return await this._submitTransaction(tx, config, autoExecute, maxFee, 'transferMaxFee')
   }
@@ -642,6 +638,32 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
       threshold,
       status: 'pending'
     }
+  }
+
+  /** @private */
+  _getMaxFee (config, maxFeeOption) {
+    const mergedConfig = { ...this._config, ...config }
+
+    if (mergedConfig.isSponsored) return undefined
+
+    const feeUnit = WalletAccountMultisigSafe._getFeeUnit
+
+    if (feeUnit(mergedConfig) === feeUnit(this._config)) return mergedConfig[maxFeeOption]
+
+    if (config[maxFeeOption] === undefined && this._config[maxFeeOption] !== undefined) {
+      throw new ConfigurationError(
+        `The call options change the payment mode or token, so they must also set '${maxFeeOption}' in the new unit.`
+      )
+    }
+
+    return config[maxFeeOption]
+  }
+
+  /** @private */
+  static _getFeeUnit (config) {
+    const mode = WalletAccountReadOnlyMultisigSafe._resolvePaymasterMode(config)
+
+    return mode === 'token' ? `token:${config.paymasterTokenAddress.toLowerCase()}` : mode
   }
 
   /** @private */
