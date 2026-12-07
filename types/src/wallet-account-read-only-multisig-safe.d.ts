@@ -511,6 +511,10 @@ export type MultisigSafeWalletPaymasterTokenConfig = {
      * - Maximum fee for proposed transfers, in paymaster token base units. When set, it is also the amount a proposed transfer approves to the paymaster.
      */
     transferMaxFee?: number | bigint;
+    /**
+     * - Maximum fee for transactions proposed with `propose`, in paymaster token base units. When set, it is also the amount such a transaction approves to the paymaster.
+     */
+    transactionMaxFee?: number | bigint;
 };
 export type MultisigSafeWalletSponsoredConfig = {
     /**
@@ -536,10 +540,14 @@ export type MultisigSafeWalletNativeCoinsConfig = {
      */
     useNativeCoins: true;
     /**
-     * - Maximum fee for transfers
+     * - Maximum fee for proposed transfers, in wei.
      */
     transferMaxFee?: number | bigint;
+    /**
+     * - Maximum fee for transactions proposed with `propose`, in wei.
+     */
+    transactionMaxFee?: number | bigint;
 };
 export type MultisigSafeWalletConfig = MultisigSafeWalletCommonConfig & (MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig);
-export type MultisigSafeWalletReadOnlyConfig = Omit<MultisigSafeWalletConfig, "transferMaxFee">;
+export type MultisigSafeWalletReadOnlyConfig = Omit<MultisigSafeWalletConfig, "transferMaxFee" | "transactionMaxFee">;
 import { WalletAccountReadOnly } from '@tetherto/wdk-wallet';

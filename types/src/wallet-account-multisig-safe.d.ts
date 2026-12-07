@@ -126,8 +126,10 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @param {EvmTransaction} tx - The transaction to propose
      * @param {MultisigTransactionOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [options] - Send and paymaster config options
      * @returns {Promise<MultisigProposal & MultisigInteractionResult>} The created proposal; its `status` is `'executed'` when `autoExecute` ran to completion, otherwise `'pending'`. When it auto-executed, `transaction` holds the on-chain result.
+     * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
+     * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
-     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
+     * @throws {AbstractionKitError} If, in token mode without a `transactionMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      * @throws {AbstractionKitError} If, in token mode without a configured `paymasterAddress`, the data of the returned paymaster cannot be decoded.
      */
     propose(tx: EvmTransaction, options?: MultisigTransactionOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>): Promise<MultisigProposal & MultisigInteractionResult>;
@@ -158,14 +160,15 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @protected
      * @param {EvmTransaction | EvmTransaction[]} transaction - The transaction(s) to propose
      * @param {Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [config] - If set, overrides the paymaster options defined in the wallet account configuration.
-     * @param {number | bigint} [maxFee] - The transfer max fee, in base units: when set, the proposal is rejected before signing if the operation's fee exceeds it, and in token mode the operation approves it to the paymaster.
+     * @param {number | bigint} [maxFee] - The maximum fee, in the paymaster token's base units in token mode and in wei in native mode: when set, the proposal is rejected before signing if the operation's fee exceeds it, and in token mode the operation approves it to the paymaster.
+     * @param {'transferMaxFee' | 'transactionMaxFee'} [maxFeeOption] - The configuration option `maxFee` comes from, named in the error when the fee exceeds it. Required when `maxFee` is set.
      * @returns {Promise<MultisigProposal>} The proposal result
      * @throws {Error} If the signer is not an owner of the Safe.
      * @throws {ValueError} If `maxFee` is set and the operation's fee exceeds it.
      * @throws {Error} If `maxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {AbstractionKitError} If, in token mode without `maxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      */
-    protected _propose(transaction: EvmTransaction | EvmTransaction[], config?: Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>, maxFee?: number | bigint): Promise<MultisigProposal>;
+    protected _propose(transaction: EvmTransaction | EvmTransaction[], config?: Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>, maxFee?: number | bigint, maxFeeOption?: "transferMaxFee" | "transactionMaxFee"): Promise<MultisigProposal>;
     /**
      * Approves (signs) an existing proposal.
      *

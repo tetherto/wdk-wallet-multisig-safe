@@ -96,7 +96,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
     const isSeed = typeof seedOrAccount === 'string' || seedOrAccount instanceof Uint8Array
 
     const [signerAccount, resolvedConfig] = isSeed
-      ? [new WalletAccountEvm(seedOrAccount, pathOrConfig, config), config]
+      ? [new WalletAccountEvm(seedOrAccount, pathOrConfig, { ...config, transferMaxFee: undefined, transactionMaxFee: undefined }), config]
       : [seedOrAccount, pathOrConfig]
 
     super(resolvedConfig)
@@ -299,14 +299,18 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    * @param {EvmTransaction} tx - The transaction to propose
    * @param {MultisigTransactionOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [options] - Send and paymaster config options
    * @returns {Promise<MultisigProposal & MultisigInteractionResult>} The created proposal; its `status` is `'executed'` when `autoExecute` ran to completion, otherwise `'pending'`. When it auto-executed, `transaction` holds the on-chain result.
+   * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
+   * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
    * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
-   * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
+   * @throws {AbstractionKitError} If, in token mode without a `transactionMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
    * @throws {AbstractionKitError} If, in token mode without a configured `paymasterAddress`, the data of the returned paymaster cannot be decoded.
    */
   async propose (tx, options = {}) {
     const { autoExecute = false, ...config } = options
+    const { isSponsored, transactionMaxFee } = { ...this._config, ...config }
+    const maxFee = isSponsored ? undefined : transactionMaxFee
 
-    return await this._submitTransaction(tx, config, autoExecute)
+    return await this._submitTransaction(tx, config, autoExecute, maxFee, 'transactionMaxFee')
   }
 
   /**
@@ -327,10 +331,10 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
     const mergedConfig = { ...this._config, ...config }
     const tx = await WalletAccountEvm._getTransferTransaction(transferOptions)
 
-    const { isSponsored, useNativeCoins, transferMaxFee } = mergedConfig
-    const maxFee = isSponsored || useNativeCoins ? undefined : transferMaxFee
+    const { isSponsored, transferMaxFee } = mergedConfig
+    const maxFee = isSponsored ? undefined : transferMaxFee
 
-    return await this._submitTransaction(tx, config, autoExecute, maxFee)
+    return await this._submitTransaction(tx, config, autoExecute, maxFee, 'transferMaxFee')
   }
 
   /**
@@ -596,14 +600,15 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    * @protected
    * @param {EvmTransaction | EvmTransaction[]} transaction - The transaction(s) to propose
    * @param {Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [config] - If set, overrides the paymaster options defined in the wallet account configuration.
-   * @param {number | bigint} [maxFee] - The transfer max fee, in base units: when set, the proposal is rejected before signing if the operation's fee exceeds it, and in token mode the operation approves it to the paymaster.
+   * @param {number | bigint} [maxFee] - The maximum fee, in the paymaster token's base units in token mode and in wei in native mode: when set, the proposal is rejected before signing if the operation's fee exceeds it, and in token mode the operation approves it to the paymaster.
+   * @param {'transferMaxFee' | 'transactionMaxFee'} [maxFeeOption] - The configuration option `maxFee` comes from, named in the error when the fee exceeds it. Required when `maxFee` is set.
    * @returns {Promise<MultisigProposal>} The proposal result
    * @throws {SignerError} If the signer is not an owner of the Safe.
    * @throws {ValueError} If `maxFee` is set and the operation's fee exceeds it.
    * @throws {Error} If `maxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
    * @throws {AbstractionKitError} If, in token mode without `maxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
    */
-  async _propose (transaction, config, maxFee) {
+  async _propose (transaction, config, maxFee, maxFeeOption) {
     await this.validateSignerIsOwner()
 
     const threshold = await this.getThreshold()
@@ -614,14 +619,14 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
         throw new Error('Simulation failed: not enough funds in the Safe to repay the paymaster.', { cause: error })
       }
       if (maxFee !== undefined && WalletAccountReadOnlyMultisigSafe._isApproveBelowCostError(error)) {
-        throw new ValueError("The estimated fee exceeds the configured 'transferMaxFee' option.", { cause: error })
+        throw new ValueError(`The estimated fee exceeds the configured '${maxFeeOption}' option.`, { cause: error })
       }
 
       throw error
     })
 
     if (maxFee !== undefined && await this._getExecutionFee(userOp, { ...this._config, ...config }) > maxFee) {
-      throw new ValueError("The estimated fee exceeds the configured 'transferMaxFee' option.")
+      throw new ValueError(`The estimated fee exceeds the configured '${maxFeeOption}' option.`)
     }
 
     const { domain, types, messageValue } = this._getProposalTypedData(userOp)
@@ -640,8 +645,8 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
   }
 
   /** @private */
-  async _submitTransaction (tx, config, autoExecute, maxFee) {
-    const proposal = await this._propose(tx, config, maxFee)
+  async _submitTransaction (tx, config, autoExecute, maxFee, maxFeeOption) {
+    const proposal = await this._propose(tx, config, maxFee, maxFeeOption)
 
     if (autoExecute && proposal.confirmations >= proposal.threshold) {
       const transaction = await this._executeProposal(proposal.proposalId, { ...this._config, ...config })

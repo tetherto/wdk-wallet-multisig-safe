@@ -158,6 +158,23 @@ describe('@wdk/wallet-multisig-safe — distributed multisig (integration)', () 
     expect(balanceAfter - balanceBefore).toBe(amount)
   }, TIMEOUT)
 
+  test('a native-coins proposal whose fee exceeds transactionMaxFee is refused', async () => {
+    const transaction = { to: '0x000000000000000000000000000000000000dEaD', value: 1n, data: '0x' }
+
+    await expect(signerA.propose(transaction, { transactionMaxFee: 1n }))
+      .rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
+  }, TIMEOUT)
+
+  test('a native-coins proposal whose fee is within transactionMaxFee is proposed', async () => {
+    const transaction = { to: '0x000000000000000000000000000000000000dEaD', value: 1n, data: '0x' }
+
+    const proposal = await signerA.propose(transaction, { transactionMaxFee: ethers.parseEther('1') })
+
+    expect(proposal.status).toBe('pending')
+    expect(proposal.confirmations).toBe(1)
+    expect(proposal.threshold).toBe(2)
+  }, TIMEOUT)
+
   test('autoExecute does not execute below threshold', async () => {
     const result = await signerA.propose(
       { to: '0x000000000000000000000000000000000000dEaD', value: 0n, data: '0x' },
