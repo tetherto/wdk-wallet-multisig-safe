@@ -1550,6 +1550,134 @@ describe('WalletAccountMultisigSafe', () => {
           erc20Account.dispose()
         })
       })
+
+      describe('on owner changes and rejections', () => {
+        const ADD_OWNER_TRANSACTION = { to: MOCK_SAFE_ADDRESS, value: 0n, data: '0xaddowner' }
+        const REMOVE_OWNER_TRANSACTION = { to: MOCK_SAFE_ADDRESS, value: 0n, data: '0xremoveowner' }
+        const SWAP_OWNER_TRANSACTION = { to: MOCK_SAFE_ADDRESS, value: 0n, data: '0xswapowner' }
+        const CHANGE_THRESHOLD_TRANSACTION = { to: MOCK_SAFE_ADDRESS, value: 0n, data: '0xchangethreshold' }
+        const NATIVE_COINS_OPTIONS = { useNativeCoins: true }
+
+        const createOwnerChangeAccount = (config) => {
+          const erc20Account = createErc20Account(config)
+          erc20Account._getSmartAccount = jest.fn().mockResolvedValue(createMockSmartAccount())
+          erc20Account._owners = [ACCOUNT.address]
+          return erc20Account
+        }
+
+        const OWNER_CHANGES = [
+          ['addOwner', (account, options) => account.addOwner(ACCOUNT_2.address, options), ADD_OWNER_TRANSACTION],
+          ['removeOwner', (account, options) => account.removeOwner(ACCOUNT_2.address, options), [REMOVE_OWNER_TRANSACTION]],
+          ['swapOwner', (account, options) => account.swapOwner(ACCOUNT.address, ACCOUNT_2.address, options), [SWAP_OWNER_TRANSACTION]],
+          ['changeThreshold', (account, options) => account.changeThreshold(1, options), CHANGE_THRESHOLD_TRANSACTION],
+          ['updateOwners', (account, options) => account.updateOwners([ACCOUNT.address, ACCOUNT_2.address], 1, options), [ADD_OWNER_TRANSACTION]]
+        ]
+
+        test.each(OWNER_CHANGES)('%s should throw before signing when the fee of the operation exceeds transactionMaxFee', async (_, proposeOwnerChange, transaction) => {
+          const erc20Account = createOwnerChangeAccount({ transactionMaxFee: MOCK_FEE - 1n })
+
+          await expect(proposeOwnerChange(erc20Account, {}))
+            .rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
+
+          expect(erc20Account._createSafeOperation).toHaveBeenCalledWith(transaction, {}, MOCK_FEE - 1n)
+          expect(erc20Account._getExecutionFee).toHaveBeenCalledWith({}, { ...erc20Account._config })
+          expect(erc20Account._signTypedData).not.toHaveBeenCalled()
+          expect(coordinator.submitProposal).not.toHaveBeenCalled()
+          erc20Account.dispose()
+        })
+
+        test.each(OWNER_CHANGES)('%s should propose and approve transactionMaxFee to the paymaster when the fee equals it', async (_, proposeOwnerChange, transaction) => {
+          const erc20Account = createOwnerChangeAccount({ transactionMaxFee: MOCK_FEE })
+
+          const result = await proposeOwnerChange(erc20Account, {})
+
+          expect(result).toEqual({ proposalId: MOCK_SAFE_OP_HASH, confirmations: 1, threshold: 1, status: 'pending' })
+          expect(erc20Account._createSafeOperation).toHaveBeenCalledWith(transaction, {}, MOCK_FEE)
+          expect(erc20Account._getExecutionFee).toHaveBeenCalledWith({ signature: '0xsignature' }, { ...erc20Account._config })
+          expect(coordinator.submitProposal).toHaveBeenCalledTimes(1)
+          erc20Account.dispose()
+        })
+
+        test.each(OWNER_CHANGES)('%s should refuse a switch from a paymaster token to native coins without a transactionMaxFee in the options', async (_, proposeOwnerChange) => {
+          const erc20Account = createOwnerChangeAccount({ transactionMaxFee: MOCK_FEE })
+
+          const promise = proposeOwnerChange(erc20Account, NATIVE_COINS_OPTIONS)
+
+          await expect(promise).rejects.toThrow(ConfigurationError)
+          await expect(promise).rejects.toThrow("The call options change the payment mode or token, so they must also set 'transactionMaxFee' in the new unit.")
+
+          expect(erc20Account._createSafeOperation).not.toHaveBeenCalled()
+          erc20Account.dispose()
+        })
+
+        test('should refuse a switch that sets transactionMaxFee to undefined in the options', async () => {
+          const erc20Account = createOwnerChangeAccount({ transactionMaxFee: MOCK_FEE })
+
+          const promise = erc20Account.addOwner(ACCOUNT_2.address, { ...NATIVE_COINS_OPTIONS, transactionMaxFee: undefined })
+
+          await expect(promise).rejects.toThrow(ConfigurationError)
+          await expect(promise).rejects.toThrow("The call options change the payment mode or token, so they must also set 'transactionMaxFee' in the new unit.")
+
+          expect(erc20Account._createSafeOperation).not.toHaveBeenCalled()
+          erc20Account.dispose()
+        })
+
+        test('should check an owner change against the account transactionMaxFee when no options are given', async () => {
+          const erc20Account = createOwnerChangeAccount({ transactionMaxFee: MOCK_FEE - 1n })
+
+          await expect(erc20Account.changeThreshold(1))
+            .rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
+
+          expect(erc20Account._createSafeOperation).toHaveBeenCalledWith(CHANGE_THRESHOLD_TRANSACTION, undefined, MOCK_FEE - 1n)
+          expect(coordinator.submitProposal).not.toHaveBeenCalled()
+          erc20Account.dispose()
+        })
+
+        test('should not apply transferMaxFee to an owner change', async () => {
+          const erc20Account = createOwnerChangeAccount({ transferMaxFee: MOCK_FEE - 1n })
+
+          const result = await erc20Account.addOwner(ACCOUNT_2.address)
+
+          expect(result.status).toBe('pending')
+          expect(erc20Account._createSafeOperation).toHaveBeenCalledWith(ADD_OWNER_TRANSACTION, {}, undefined)
+          expect(erc20Account._getExecutionFee).not.toHaveBeenCalled()
+          erc20Account.dispose()
+        })
+
+        test('should throw before signing when the fee of a rejection exceeds transactionMaxFee', async () => {
+          const erc20Account = createOwnerChangeAccount({ transactionMaxFee: MOCK_FEE - 1n })
+
+          await expect(erc20Account.rejectProposal(MOCK_SAFE_OP_HASH))
+            .rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
+
+          expect(erc20Account._createSafeOperation).toHaveBeenCalledWith({ to: MOCK_SAFE_ADDRESS, value: '0', data: '0x' }, { customNonce: 0n }, MOCK_FEE - 1n)
+          expect(erc20Account._signTypedData).not.toHaveBeenCalled()
+          expect(coordinator.submitProposal).not.toHaveBeenCalled()
+          erc20Account.dispose()
+        })
+
+        test('should propose a rejection and approve transactionMaxFee to the paymaster when the fee equals it', async () => {
+          const erc20Account = createOwnerChangeAccount({ transactionMaxFee: MOCK_FEE })
+
+          const result = await erc20Account.rejectProposal(MOCK_SAFE_OP_HASH)
+
+          expect(result).toEqual({ proposalId: MOCK_SAFE_OP_HASH, confirmations: 1, threshold: 1, status: 'pending' })
+          expect(erc20Account._createSafeOperation).toHaveBeenCalledWith({ to: MOCK_SAFE_ADDRESS, value: '0', data: '0x' }, { customNonce: 0n }, MOCK_FEE)
+          expect(coordinator.submitProposal).toHaveBeenCalledTimes(1)
+          erc20Account.dispose()
+        })
+
+        test('should not apply transactionMaxFee to a sponsored rejection', async () => {
+          const erc20Account = createOwnerChangeAccount({ transactionMaxFee: MOCK_FEE - 1n, isSponsored: true })
+
+          const result = await erc20Account.rejectProposal(MOCK_SAFE_OP_HASH)
+
+          expect(result.status).toBe('pending')
+          expect(erc20Account._createSafeOperation).toHaveBeenCalledWith({ to: MOCK_SAFE_ADDRESS, value: '0', data: '0x' }, { customNonce: 0n }, undefined)
+          expect(erc20Account._getExecutionFee).not.toHaveBeenCalled()
+          erc20Account.dispose()
+        })
+      })
     })
   })
 
