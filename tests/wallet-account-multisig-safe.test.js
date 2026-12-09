@@ -24,6 +24,8 @@ import { AbstractionKitError, ENTRYPOINT_V6, Erc7677Paymaster } from 'abstractio
 
 import { afterEach, beforeEach, describe, expect, test, jest } from '@jest/globals'
 
+import { InvalidSignerError } from '@tetherto/wdk-wallet'
+
 import { WalletAccountEvm } from '@tetherto/wdk-wallet-evm'
 
 import {
@@ -295,6 +297,16 @@ describe('WalletAccountMultisigSafe', () => {
       const address = await account.getSignerAddress()
 
       expect(address).toBe(ACCOUNT.address)
+    })
+  })
+
+  describe('validateSignerIsOwner', () => {
+    test('should throw an invalid signer error if the signer is not an owner of the safe', async () => {
+      account._safeAddress = MOCK_SAFE_ADDRESS
+      account._owners = [ACCOUNT_2.address]
+
+      await expect(account.validateSignerIsOwner())
+        .rejects.toThrow(new InvalidSignerError(`Signer ${ACCOUNT.address} is not an owner of Safe ${MOCK_SAFE_ADDRESS}. Current owners: ${ACCOUNT_2.address}`))
     })
   })
 
