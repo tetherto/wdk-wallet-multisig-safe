@@ -1343,7 +1343,7 @@ describe('WalletAccountMultisigSafe', () => {
 
         const promise = erc20Account.proposeTransfer(TRANSFER_OPTIONS)
 
-        await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+        await expect(promise).rejects.toThrow(ValueError)
         await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transferMaxFee' option.")
 
         expect(erc20Account._createSafeOperation).toHaveBeenCalledWith(await WalletAccountEvm._getTransferTransaction(TRANSFER_OPTIONS), {}, MOCK_FEE - 1n)
@@ -1375,7 +1375,7 @@ describe('WalletAccountMultisigSafe', () => {
 
         const promise = erc20Account.proposeTransfer(TRANSFER_OPTIONS)
 
-        await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+        await expect(promise).rejects.toThrow(ValueError)
         await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transferMaxFee' option.")
 
         expect(coordinator.submitProposal).not.toHaveBeenCalled()
@@ -1393,7 +1393,7 @@ describe('WalletAccountMultisigSafe', () => {
 
         const promise = erc20Account.proposeTransfer(TRANSFER_OPTIONS)
 
-        await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+        await expect(promise).rejects.toThrow(ValueError)
         await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transferMaxFee' option.")
         await expect(promise).rejects.toHaveProperty('cause', paymasterError)
         expect(coordinator.submitProposal).not.toHaveBeenCalled()
@@ -1473,7 +1473,7 @@ describe('WalletAccountMultisigSafe', () => {
 
         const promise = erc20Account.proposeTransfer(TRANSFER_OPTIONS)
 
-        await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+        await expect(promise).rejects.toThrow(ValueError)
         await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transferMaxFee' option.")
 
         expect(erc20Account._getExecutionFee).toHaveBeenCalledWith({}, { ...erc20Account._config })
@@ -1524,7 +1524,7 @@ describe('WalletAccountMultisigSafe', () => {
 
           const promise = erc20Account.propose(TRANSACTION)
 
-          await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+          await expect(promise).rejects.toThrow(ValueError)
           await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
 
           expect(erc20Account._createSafeOperation).toHaveBeenCalledWith(TRANSACTION, {}, MOCK_FEE - 1n)
@@ -1556,7 +1556,7 @@ describe('WalletAccountMultisigSafe', () => {
 
           const promise = erc20Account.propose(TRANSACTION)
 
-          await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+          await expect(promise).rejects.toThrow(ValueError)
           await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
           await expect(promise).rejects.toHaveProperty('cause', paymasterError)
           expect(coordinator.submitProposal).not.toHaveBeenCalled()
@@ -1568,7 +1568,7 @@ describe('WalletAccountMultisigSafe', () => {
 
           const promise = erc20Account.propose(TRANSACTION)
 
-          await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+          await expect(promise).rejects.toThrow(ValueError)
           await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
 
           expect(erc20Account._getExecutionFee).toHaveBeenCalledWith({}, { ...erc20Account._config })
@@ -1583,7 +1583,7 @@ describe('WalletAccountMultisigSafe', () => {
 
           const promise = erc20Account.propose(TRANSACTION, OPTIONS)
 
-          await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+          await expect(promise).rejects.toThrow(ValueError)
           await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
 
           expect(erc20Account._createSafeOperation).toHaveBeenCalledWith(TRANSACTION, OPTIONS, MOCK_FEE - 1n)
@@ -1597,7 +1597,7 @@ describe('WalletAccountMultisigSafe', () => {
 
           const promise = erc20Account.propose(TRANSACTION, OPTIONS)
 
-          await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+          await expect(promise).rejects.toThrow(ValueError)
           await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
           expect(erc20Account._createSafeOperation).toHaveBeenCalledWith(TRANSACTION, OPTIONS, MOCK_FEE - 1n)
           expect(coordinator.submitProposal).not.toHaveBeenCalled()
@@ -1737,7 +1737,7 @@ describe('WalletAccountMultisigSafe', () => {
 
           const promise = proposeOwnerChange(erc20Account, {})
 
-          await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+          await expect(promise).rejects.toThrow(ValueError)
           await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
 
           expect(erc20Account._createSafeOperation).toHaveBeenCalledWith(transaction, {}, MOCK_FEE - 1n)
@@ -1788,7 +1788,7 @@ describe('WalletAccountMultisigSafe', () => {
 
           const promise = erc20Account.changeThreshold(1)
 
-          await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+          await expect(promise).rejects.toThrow(ValueError)
           await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
 
           expect(erc20Account._createSafeOperation).toHaveBeenCalledWith(CHANGE_THRESHOLD_TRANSACTION, undefined, MOCK_FEE - 1n)
@@ -1812,7 +1812,7 @@ describe('WalletAccountMultisigSafe', () => {
 
           const promise = erc20Account.rejectProposal(MOCK_SAFE_OP_HASH)
 
-          await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+          await expect(promise).rejects.toThrow(ValueError)
           await expect(promise).rejects.toThrow("The estimated fee exceeds the configured 'transactionMaxFee' option.")
 
           expect(erc20Account._createSafeOperation).toHaveBeenCalledWith({ to: MOCK_SAFE_ADDRESS, value: '0', data: '0x' }, { customNonce: 0n }, MOCK_FEE - 1n)
