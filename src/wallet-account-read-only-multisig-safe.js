@@ -96,7 +96,7 @@ import { ConfigurationError } from './errors.js'
  * @property {string} [paymasterAddress] - Custom deployment of a supported paymaster, so the fee decoder accepts it. When set, the paymaster RPC must return this paymaster.
  * @property {string} paymasterTokenAddress - The address of the paymaster token.
  * @property {number | bigint} [transferMaxFee] - Maximum fee for proposed transfers, in paymaster token base units. When set, it is also the amount a proposed transfer approves to the paymaster.
- * @property {number | bigint} [transactionMaxFee] - Maximum fee for every proposal except transfers (`propose`, owner changes and rejections), in paymaster token base units. When set, it is also the amount such a proposal approves to the paymaster.
+ * @property {number | bigint} [transactionMaxFee] - Maximum fee for every proposal except transfers (`propose`, owner changes and rejections) and for every proposal the account executes, in paymaster token base units. When set, it is also the amount a proposal created with it approves to the paymaster.
  */
 
 /**
@@ -111,7 +111,7 @@ import { ConfigurationError } from './errors.js'
  * @property {false} [isSponsored] - Whether the paymaster is sponsoring the account.
  * @property {true} useNativeCoins - Whether to use native coins instead of a paymaster to pay for gas fees.
  * @property {number | bigint} [transferMaxFee] - Maximum fee for proposed transfers, in wei.
- * @property {number | bigint} [transactionMaxFee] - Maximum fee for every proposal except transfers (`propose`, owner changes and rejections), in wei.
+ * @property {number | bigint} [transactionMaxFee] - Maximum fee for every proposal except transfers (`propose`, owner changes and rejections) and for every proposal the account executes, in wei.
  */
 
 /**
@@ -663,8 +663,15 @@ export default class WalletAccountReadOnlyMultisigSafe extends WalletAccountRead
    *   not sponsored.
    */
   async _getExecutionFee (userOperation, config = this._config) {
+    const { fee } = await this._getExecutionCost(userOperation, config)
+
+    return fee
+  }
+
+  /** @private */
+  async _getExecutionCost (userOperation, config) {
     if (!WalletAccountReadOnlyMultisigSafe._hasPaymaster(userOperation)) {
-      return calculateUserOperationMaxGasCost(userOperation)
+      return { fee: calculateUserOperationMaxGasCost(userOperation), token: undefined }
     }
 
     let quote
@@ -674,11 +681,11 @@ export default class WalletAccountReadOnlyMultisigSafe extends WalletAccountRead
     } catch (error) {
       // A paymaster the decoder does not know cannot be a token paymaster the Safe pays; when the account is
       // sponsored it is the sponsor, and the Safe pays nothing.
-      if (error instanceof AbstractionKitError && error.code === 'PAYMASTER_ERROR' && config.isSponsored) return 0n
+      if (error instanceof AbstractionKitError && error.code === 'PAYMASTER_ERROR' && config.isSponsored) return { fee: 0n, token: undefined }
       throw error
     }
 
-    return quote === null ? 0n : quote.maxTokenCost
+    return quote === null ? { fee: 0n, token: undefined } : { fee: quote.maxTokenCost, token: quote.token }
   }
 
   /**
