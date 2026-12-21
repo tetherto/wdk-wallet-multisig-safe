@@ -26,7 +26,7 @@ import {
 
 import { toJsonSafe } from './coordinators/i-multisig-coordinator.js'
 
-import { MaximumFeeExceededError, NoSuchElementError, SignerError, ValueError } from '@tetherto/wdk-wallet'
+import { InvalidSignerError, MaximumFeeExceededError, NoSuchElementError, ValueError } from '@tetherto/wdk-wallet'
 
 import { HashMismatchError } from './errors.js'
 import WalletAccountReadOnlyMultisigSafe from './wallet-account-read-only-multisig-safe.js'
@@ -122,29 +122,20 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
   }
 
   /**
-   * The derivation path's index of this account, or `undefined` when the owner account does not expose one.
-   *
-   * @type {number}
-   */
-  get index () {
-    return this._signerAccount.index
-  }
-
-  /**
    * The derivation path of this account (see [BIP-44](https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki)),
-   * or `undefined` when the owner account does not expose one.
+   * or null if the account's signer is not bound to a BIP-44 position (e.g. private-key signers).
    *
-   * @type {string}
+   * @type {string | null}
    */
   get path () {
     return this._signerAccount.path
   }
 
   /**
-   * The key pair of this account.
+   * The key pair of this account, or null if the account's signer does not allow retrieving key material
+   * (e.g. hardware signers).
    *
-   * @type {KeyPair}
-   * @throws {Error} If the owner account does not expose its key material.
+   * @type {KeyPair | null}
    */
   get keyPair () {
     return this._signerAccount.keyPair
@@ -176,7 +167,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    *
    * @param {string} message - The message to sign
    * @returns {Promise<MultisigMessageProposal & MultisigSignature>} The sign result
-   * @throws {SignerError} If the signer is not an owner of the Safe.
+   * @throws {InvalidSignerError} If the signer is not an owner of the Safe.
    */
   async proposeMessage (message) {
     await this.validateSignerIsOwner()
@@ -208,7 +199,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    *
    * @param {string} messageId - The message hash to approve
    * @returns {Promise<MultisigMessageProposal & MultisigSignature>} The approval result
-   * @throws {SignerError} If the signer is not an owner of the Safe.
+   * @throws {InvalidSignerError} If the signer is not an owner of the Safe.
    * @throws {NoSuchElementError} If no message exists for the given hash.
    * @throws {HashMismatchError} If the message returned by the coordinator does not hash to the requested id.
    */
@@ -249,7 +240,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    * Validates that the signer is an owner of the Safe.
    *
    * @returns {Promise<void>}
-   * @throws {SignerError} If signer is not an owner
+   * @throws {InvalidSignerError} If signer is not an owner
    */
   async validateSignerIsOwner () {
     const signerAddress = await this.getSignerAddress()
@@ -261,7 +252,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
 
     if (!isOwner) {
       const safeAddress = await this.getAddress()
-      throw new SignerError(
+      throw new InvalidSignerError(
         `Signer ${signerAddress} is not an owner of Safe ${safeAddress}. ` +
         `Current owners: ${owners.join(', ')}`
       )
@@ -340,7 +331,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    *
    * @param {string} proposalId - The Safe operation hash to approve
    * @returns {Promise<MultisigProposal & MultisigInteractionResult>} Approval result
-   * @throws {SignerError} If the signer is not an owner of the Safe.
+   * @throws {InvalidSignerError} If the signer is not an owner of the Safe.
    * @throws {NoSuchElementError} If no proposal exists for the given id.
    * @throws {HashMismatchError} If the proposal returned by the coordinator does not hash to the requested id.
    */
@@ -632,7 +623,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    * @param {number | bigint} [maxFee] - The maximum fee, in the paymaster token's base units in token mode and in wei in native mode: when set, the proposal is rejected before signing if the operation's fee exceeds it, and in token mode the operation approves it to the paymaster.
    * @param {'transferMaxFee' | 'transactionMaxFee'} [maxFeeOption] - The configuration option `maxFee` comes from, named in the error when the fee exceeds it. Required when `maxFee` is set.
    * @returns {Promise<MultisigProposal>} The proposal result
-   * @throws {SignerError} If the signer is not an owner of the Safe.
+   * @throws {InvalidSignerError} If the signer is not an owner of the Safe.
    * @throws {MaximumFeeExceededError} If `maxFee` is set and the operation's fee exceeds it.
    * @throws {Error} If `maxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
    * @throws {AbstractionKitError} If, in token mode without `maxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.

@@ -24,7 +24,7 @@ import { AbstractionKitError, ENTRYPOINT_V6, Erc7677Paymaster } from 'abstractio
 
 import { afterEach, beforeEach, describe, expect, test, jest } from '@jest/globals'
 
-import { MaximumFeeExceededError, ValueError } from '@tetherto/wdk-wallet'
+import { InvalidSignerError, MaximumFeeExceededError, ValueError } from '@tetherto/wdk-wallet'
 
 import { WalletAccountEvm } from '@tetherto/wdk-wallet-evm'
 
@@ -181,7 +181,6 @@ describe('WalletAccountMultisigSafe', () => {
         }
       })
 
-      expect(externalAccount.index).toBe(ACCOUNT.index)
       expect(externalAccount.path).toBe(ACCOUNT.path)
       expect(await externalAccount.getSignerAddress()).toBe(ACCOUNT.address)
 
@@ -201,8 +200,7 @@ describe('WalletAccountMultisigSafe', () => {
         }
       })
 
-      expect(externalAccount.index).toBeUndefined()
-      expect(externalAccount.path).toBeUndefined()
+      expect(externalAccount.path).toBeNull()
       expect(await externalAccount.getSignerAddress()).toBe(ACCOUNT.address)
 
       externalAccount.dispose()
@@ -288,12 +286,6 @@ describe('WalletAccountMultisigSafe', () => {
     })
   })
 
-  describe('index', () => {
-    test('should return the correct index from path', () => {
-      expect(account.index).toBe(ACCOUNT.index)
-    })
-  })
-
   describe('path', () => {
     test('should return the full derivation path', () => {
       expect(account.path).toBe(ACCOUNT.path)
@@ -315,6 +307,16 @@ describe('WalletAccountMultisigSafe', () => {
       const address = await account.getSignerAddress()
 
       expect(address).toBe(ACCOUNT.address)
+    })
+  })
+
+  describe('validateSignerIsOwner', () => {
+    test('should throw an invalid signer error if the signer is not an owner of the safe', async () => {
+      account._safeAddress = MOCK_SAFE_ADDRESS
+      account._owners = [ACCOUNT_2.address]
+
+      await expect(account.validateSignerIsOwner())
+        .rejects.toThrow(new InvalidSignerError(`Signer ${ACCOUNT.address} is not an owner of Safe ${MOCK_SAFE_ADDRESS}. Current owners: ${ACCOUNT_2.address}`))
     })
   })
 
