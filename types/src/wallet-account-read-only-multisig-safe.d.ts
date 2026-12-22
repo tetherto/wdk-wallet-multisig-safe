@@ -514,7 +514,7 @@ export type MultisigSafeWalletPaymasterTokenConfig = {
      */
     transferMaxFee?: number | bigint;
     /**
-     * - Maximum fee for every proposal except transfers (`propose`, owner changes and rejections) and for every proposal the account executes, in paymaster token base units. When set, it is also the amount a proposal created with it approves to the paymaster.
+     * - Maximum fee for every proposal except transfers (`propose`, owner changes and rejections) and for every proposal executed with `executeProposal`, in paymaster token base units. When set, it is also the amount a proposal created with it approves to the paymaster.
      */
     transactionMaxFee?: number | bigint;
 };
@@ -546,7 +546,7 @@ export type MultisigSafeWalletNativeCoinsConfig = {
      */
     transferMaxFee?: number | bigint;
     /**
-     * - Maximum fee for every proposal except transfers (`propose`, owner changes and rejections) and for every proposal the account executes, in wei.
+     * - Maximum fee for every proposal except transfers (`propose`, owner changes and rejections) and for every proposal executed with `executeProposal`, in wei.
      */
     transactionMaxFee?: number | bigint;
 };
