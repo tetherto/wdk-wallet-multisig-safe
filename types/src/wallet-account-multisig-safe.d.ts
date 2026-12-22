@@ -19,6 +19,10 @@
  * Provides full transaction and message signing operations.
  */
 export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMultisigSafe implements IWalletAccountMultisig, IMultisigOwnerManagement {
+    /** @private */
+    private static _getFeeUnit;
+    /** @private */
+    private static _isFeePaidIn;
     /**
      * Creates a new multisig Safe wallet account.
      *
@@ -120,8 +124,12 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @param {EvmTransaction} tx - The transaction to propose
      * @param {MultisigTransactionOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [options] - Send and paymaster config options
      * @returns {Promise<MultisigProposal & MultisigInteractionResult>} The created proposal; its `status` is `'executed'` when `autoExecute` ran to completion, otherwise `'pending'`. When it auto-executed, `transaction` holds the on-chain result.
+     * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
+     * @throws {ValueError} If `transactionMaxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
+     * @throws {ValueError} If the account configuration sets `transactionMaxFee` and the options switch to another paid mode or paymaster token without setting their own `transactionMaxFee`. An explicit `undefined` counts as not set.
+     * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
-     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
+     * @throws {AbstractionKitError} If, in token mode without a `transactionMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      * @throws {AbstractionKitError} If, in token mode without a configured `paymasterAddress`, the data of the returned paymaster cannot be decoded.
      */
     propose(tx: EvmTransaction, options?: MultisigTransactionOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>): Promise<MultisigProposal & MultisigInteractionResult>;
@@ -132,13 +140,17 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @param {TransferOptions} transferOptions - Transfer options
      * @param {MultisigTransactionOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [options] - Send and paymaster config options
      * @returns {Promise<MultisigProposal & MultisigInteractionResult>} The created proposal; its `status` is `'executed'` when `autoExecute` ran to completion, otherwise `'pending'`. When it auto-executed, `transaction` holds the on-chain result.
-     * @throws {Error} If the estimated fee exceeds the configured `transferMaxFee`.
+     * @throws {ValueError} If the estimated fee exceeds the configured `transferMaxFee`.
+     * @throws {ValueError} If `transferMaxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
+     * @throws {ValueError} If the account configuration sets `transferMaxFee` and the options switch to another paid mode or paymaster token without setting their own `transferMaxFee`. An explicit `undefined` counts as not set.
      * @throws {Error} If `transferMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
      * @throws {AbstractionKitError} If, in token mode without a `transferMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      * @throws {AbstractionKitError} If, in token mode without a configured `paymasterAddress`, the data of the returned paymaster cannot be decoded.
      */
     proposeTransfer(transferOptions: TransferOptions, options?: MultisigTransactionOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>): Promise<MultisigProposal & MultisigInteractionResult>;
+    /** @private */
+    private _getMaxFee;
     /** @private */
     private _submitTransaction;
     /** @private */
@@ -152,14 +164,16 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @protected
      * @param {EvmTransaction | EvmTransaction[]} transaction - The transaction(s) to propose
      * @param {Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [config] - If set, overrides the paymaster options defined in the wallet account configuration.
-     * @param {number | bigint} [maxFee] - The transfer max fee, in base units: when set, the proposal is rejected before signing if the operation's fee exceeds it, and in token mode the operation approves it to the paymaster.
+     * @param {number | bigint} [maxFee] - The maximum fee, in the paymaster token's base units in token mode and in wei in native mode: when set, the proposal is rejected before signing if the operation's fee exceeds it, and in token mode the operation approves it to the paymaster.
+     * @param {'transferMaxFee' | 'transactionMaxFee'} [maxFeeOption] - The configuration option `maxFee` comes from, named in the error when the fee exceeds it. Required when `maxFee` is set.
      * @returns {Promise<MultisigProposal>} The proposal result
      * @throws {Error} If the signer is not an owner of the Safe.
      * @throws {ValueError} If `maxFee` is set and the operation's fee exceeds it.
+     * @throws {ValueError} If `maxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
      * @throws {Error} If `maxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {AbstractionKitError} If, in token mode without `maxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      */
-    protected _propose(transaction: EvmTransaction | EvmTransaction[], config?: Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>, maxFee?: number | bigint): Promise<MultisigProposal>;
+    protected _propose(transaction: EvmTransaction | EvmTransaction[], config?: Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>, maxFee?: number | bigint, maxFeeOption?: "transferMaxFee" | "transactionMaxFee"): Promise<MultisigProposal>;
     /**
      * Approves (signs) an existing proposal.
      *
@@ -179,20 +193,26 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @throws {NoSuchElementError} If no proposal exists for the given id.
      * @throws {ValueError} If the original proposal has no nonce to reuse.
      * @throws {HashMismatchError} If the proposal returned by the coordinator does not hash to the requested id.
+     * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
+     * @throws {ValueError} If `transactionMaxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
+     * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
-     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
+     * @throws {AbstractionKitError} If, in token mode without a `transactionMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      * @throws {AbstractionKitError} If, in token mode without a configured `paymasterAddress`, the data of the returned paymaster cannot be decoded.
      */
     rejectProposal(proposalId: string): Promise<MultisigProposal>;
     /**
      * Executes a fully signed Safe operation via the bundler. The returned fee is expressed in the asset the Safe
      * pays gas with: zero when sponsored, paymaster token units when paying with a token, wei otherwise.
+     * When the account configuration sets `transactionMaxFee`, the fee of every proposal it executes, transfers included, is checked against it.
      *
      * @param {string} proposalId - The Safe operation hash to execute
      * @returns {Promise<TransactionResult>} The execution result
      * @throws {NoSuchElementError} If no proposal exists for the given id.
      * @throws {ValueError} If the proposal does not have enough confirmations to meet the threshold.
      * @throws {HashMismatchError} If the proposal returned by the coordinator does not hash to the requested id.
+     * @throws {MaximumFeeExceededError} If the account configuration sets `transactionMaxFee` and the fee of the proposal exceeds it.
+     * @throws {ValueError} If the account configuration sets `transactionMaxFee` and the proposal pays a non-zero fee in another payment mode or paymaster token than the account.
      * @throws {AbstractionKitError} If the operation uses a paymaster whose data cannot be decoded and the account is
      *   not sponsored.
      */
@@ -203,8 +223,12 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @param {string} ownerAddress - Address of new owner
      * @param {MultisigOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [options] - Options with optional threshold and paymaster config
      * @returns {Promise<MultisigProposal>} The proposal result
+     * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
+     * @throws {ValueError} If `transactionMaxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
+     * @throws {ValueError} If the account configuration sets `transactionMaxFee` and the options switch to another paid mode or paymaster token without setting their own `transactionMaxFee`. An explicit `undefined` counts as not set.
+     * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
-     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
+     * @throws {AbstractionKitError} If, in token mode without a `transactionMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      * @throws {AbstractionKitError} If, in token mode without a configured `paymasterAddress`, the data of the returned paymaster cannot be decoded.
      */
     addOwner(ownerAddress: string, options?: MultisigOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>): Promise<MultisigProposal>;
@@ -214,8 +238,12 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @param {string} ownerAddress - Address of owner to remove
      * @param {MultisigOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [options] - Options with optional threshold and paymaster config
      * @returns {Promise<MultisigProposal>} The proposal result
+     * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
+     * @throws {ValueError} If `transactionMaxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
+     * @throws {ValueError} If the account configuration sets `transactionMaxFee` and the options switch to another paid mode or paymaster token without setting their own `transactionMaxFee`. An explicit `undefined` counts as not set.
+     * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
-     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
+     * @throws {AbstractionKitError} If, in token mode without a `transactionMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      * @throws {AbstractionKitError} If, in token mode without a configured `paymasterAddress`, the data of the returned paymaster cannot be decoded.
      */
     removeOwner(ownerAddress: string, options?: MultisigOptions & Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>): Promise<MultisigProposal>;
@@ -226,8 +254,12 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @param {string} newOwnerAddress - Address of new owner
      * @param {Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [config] - If set, overrides the paymaster options defined in the wallet account configuration.
      * @returns {Promise<MultisigProposal>} The proposal result
+     * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
+     * @throws {ValueError} If `transactionMaxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
+     * @throws {ValueError} If the account configuration sets `transactionMaxFee` and `config` switches to another paid mode or paymaster token without setting its own `transactionMaxFee`. An explicit `undefined` counts as not set.
+     * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
-     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
+     * @throws {AbstractionKitError} If, in token mode without a `transactionMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      * @throws {AbstractionKitError} If, in token mode without a configured `paymasterAddress`, the data of the returned paymaster cannot be decoded.
      */
     swapOwner(oldOwnerAddress: string, newOwnerAddress: string, config?: Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>): Promise<MultisigProposal>;
@@ -237,8 +269,12 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @param {number} newThreshold - New threshold value
      * @param {Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [config] - If set, overrides the paymaster options defined in the wallet account configuration.
      * @returns {Promise<MultisigProposal>} The proposal result
+     * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
+     * @throws {ValueError} If `transactionMaxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
+     * @throws {ValueError} If the account configuration sets `transactionMaxFee` and `config` switches to another paid mode or paymaster token without setting its own `transactionMaxFee`. An explicit `undefined` counts as not set.
+     * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
-     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
+     * @throws {AbstractionKitError} If, in token mode without a `transactionMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      * @throws {AbstractionKitError} If, in token mode without a configured `paymasterAddress`, the data of the returned paymaster cannot be decoded.
      */
     changeThreshold(newThreshold: number, config?: Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>): Promise<MultisigProposal>;
@@ -250,8 +286,12 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @param {Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>} [config] - If set, overrides the paymaster options defined in the wallet account configuration.
      * @returns {Promise<MultisigProposal>} The proposal result
      * @throws {Error} If there are no owner or threshold changes to make.
+     * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
+     * @throws {ValueError} If `transactionMaxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
+     * @throws {ValueError} If the account configuration sets `transactionMaxFee` and `config` switches to another paid mode or paymaster token without setting its own `transactionMaxFee`. An explicit `undefined` counts as not set.
+     * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
      * @throws {ConfigurationError} If, in token mode, the paymaster RPC returns a paymaster other than the configured `paymasterAddress` (or, when none is configured, one that is not a known token paymaster), or one that differs from the spender of the ERC-20 approval it quoted. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
-     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
+     * @throws {AbstractionKitError} If, in token mode without a `transactionMaxFee`, the paymaster's final response raises the token cost above the amount the operation approves to the paymaster.
      * @throws {AbstractionKitError} If, in token mode without a configured `paymasterAddress`, the data of the returned paymaster cannot be decoded.
      */
     updateOwners(newOwners: string[], newThreshold: number, config?: Partial<MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig>): Promise<MultisigProposal>;

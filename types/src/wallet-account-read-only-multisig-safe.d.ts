@@ -285,6 +285,8 @@ export default class WalletAccountReadOnlyMultisigSafe extends WalletAccountRead
      *   not sponsored.
      */
     protected _getExecutionFee(userOperation: UserOperationV6, config?: MultisigSafeWalletConfig): Promise<bigint>;
+    /** @private */
+    private _getExecutionCost;
     /**
      * Builds an unsigned UserOperation from the given transaction(s), applying the configured paymaster.
      *
@@ -511,6 +513,10 @@ export type MultisigSafeWalletPaymasterTokenConfig = {
      * - Maximum fee for proposed transfers, in paymaster token base units. When set, it is also the amount a proposed transfer approves to the paymaster.
      */
     transferMaxFee?: number | bigint;
+    /**
+     * - Maximum fee for every proposal except transfers (`propose`, owner changes and rejections) and for every proposal executed with `executeProposal`, in paymaster token base units. When set, it is also the amount a proposal created with it approves to the paymaster.
+     */
+    transactionMaxFee?: number | bigint;
 };
 export type MultisigSafeWalletSponsoredConfig = {
     /**
@@ -536,10 +542,14 @@ export type MultisigSafeWalletNativeCoinsConfig = {
      */
     useNativeCoins: true;
     /**
-     * - Maximum fee for transfers
+     * - Maximum fee for proposed transfers, in wei.
      */
     transferMaxFee?: number | bigint;
+    /**
+     * - Maximum fee for every proposal except transfers (`propose`, owner changes and rejections) and for every proposal executed with `executeProposal`, in wei.
+     */
+    transactionMaxFee?: number | bigint;
 };
 export type MultisigSafeWalletConfig = MultisigSafeWalletCommonConfig & (MultisigSafeWalletPaymasterTokenConfig | MultisigSafeWalletSponsoredConfig | MultisigSafeWalletNativeCoinsConfig);
-export type MultisigSafeWalletReadOnlyConfig = Omit<MultisigSafeWalletConfig, "transferMaxFee">;
+export type MultisigSafeWalletReadOnlyConfig = Omit<MultisigSafeWalletConfig, "transferMaxFee" | "transactionMaxFee">;
 import { WalletAccountReadOnly } from '@tetherto/wdk-wallet';
